@@ -15,7 +15,7 @@ ever returns ciphertext; decryption happens in your process.
 go get github.com/seekritdev/go-sdk@latest
 ```
 
-Requires Go 1.24+. The SDK uses Go's cryptography packages and `filippo.io/hpke` to open ML-KEM-1024 grants.
+Requires Go 1.25+. The SDK uses Go's cryptography packages and `filippo.io/hpke` to open ML-KEM-1024 grants.
 
 ## Usage
 
