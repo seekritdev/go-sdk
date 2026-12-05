@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/seekritdev/go-sdk/internal/mlkemgrant"
 	"io"
 	"net/http"
 	"net/url"
@@ -37,12 +38,12 @@ type secretBlob struct {
 }
 
 type layer struct {
-	Source        string       `json:"source"`
-	EnvironmentID string       `json:"environmentId"`
-	Slug          string       `json:"slug"`
-	GroupSlug     string       `json:"groupSlug,omitempty"`
-	WrappedDEK    string       `json:"wrappedDek"`
-	Secrets       []secretBlob `json:"secrets"`
+	Source        string `json:"source"`
+	EnvironmentID string `json:"environmentId"`
+	Slug          string `json:"slug"`
+	GroupSlug     string `json:"groupSlug,omitempty"`
+	mlkemgrant.Grant
+	Secrets []secretBlob `json:"secrets"`
 }
 
 type resolveResponse struct {
@@ -165,13 +166,16 @@ func (c *Client) Get(ctx context.Context, name string) (value string, ok bool, e
 
 func (c *Client) fetch(ctx context.Context) (*resolveResponse, error) {
 	endpoint := c.apiURL + "/v1/resolve"
-	if len(c.overrides) > 0 {
+	if len(c.overrides) > 0 || c.key.recipient != nil {
 		groups := make([]string, 0, len(c.overrides))
 		for g := range c.overrides {
 			groups = append(groups, g)
 		}
 		sort.Strings(groups)
 		q := url.Values{}
+		if c.key.recipient != nil {
+			q.Set("grants", "ml-kem-1024")
+		}
 		for _, g := range groups {
 			q.Add("with", g+":"+c.overrides[g])
 		}

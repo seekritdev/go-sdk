@@ -21,6 +21,8 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"filippo.io/hpke"
+	"github.com/seekritdev/go-sdk/internal/mlkemgrant"
 	"regexp"
 	"strings"
 )
@@ -30,6 +32,9 @@ const hkdfInfo = "seekrit/wrap-dek/v1"
 // Only the first two underscores are separators; the key segment may contain "_".
 // ServiceTokenAuth returns the auth component, never private-key material.
 func ServiceTokenAuth(token string) (string, error) {
+	if m := upgradedRE.FindStringSubmatch(token); m != nil {
+		return m[1] + "_v2." + m[2], nil
+	}
 	m := serviceAuthRE.FindStringSubmatch(token)
 	if m == nil {
 		return "", &CryptoError{msg: "a v2 service token is required for API access; replace legacy tokens in the dashboard"}
@@ -38,6 +43,7 @@ func ServiceTokenAuth(token string) (string, error) {
 }
 
 var serviceAuthRE = regexp.MustCompile(`^(skt_[0-9A-Za-z]+_v2\.[A-Za-z0-9_-]{43})(?:\.[A-Za-z0-9_-]+)?$`)
+var upgradedRE = regexp.MustCompile(`^(skt_[0-9A-Za-z]+)_v3\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]{85}[AQgw])$`)
 var tokenRE = regexp.MustCompile(`^(skt_[0-9A-Za-z]+)_(?:v2\.[A-Za-z0-9_-]{43}\.)?([A-Za-z0-9_-]+)$`)
 
 var b64 = base64.RawURLEncoding
@@ -65,11 +71,21 @@ func secretAAD(environmentID, name string) []byte {
 
 // tokenKey is the P-256 private key recovered from a skt_... service token.
 type tokenKey struct {
-	tokenID string
-	priv    *ecdh.PrivateKey
+	tokenID   string
+	priv      *ecdh.PrivateKey
+	recipient hpke.PrivateKey
 }
 
 func parseTokenKey(token string) (*tokenKey, error) {
+	var recipient hpke.PrivateKey
+	var err error
+	if v3 := upgradedRE.FindStringSubmatch(token); v3 != nil {
+		recipient, err = mlkemgrant.Key(v3[4])
+		if err != nil {
+			return nil, err
+		}
+		token = v3[1] + "_v2." + v3[2] + "." + v3[3]
+	}
 	m := tokenRE.FindStringSubmatch(token)
 	if m == nil {
 		return nil, &CryptoError{msg: "not a valid seekrit service token"}
@@ -90,7 +106,7 @@ func parseTokenKey(token string) (*tokenKey, error) {
 	if err != nil {
 		return nil, &CryptoError{msg: "service token key is not on the P-256 curve", cause: err}
 	}
-	return &tokenKey{tokenID: m[1], priv: priv}, nil
+	return &tokenKey{tokenID: m[1], recipient: recipient, priv: priv}, nil
 }
 
 // unwrapDEK recovers a 32-byte environment DEK from a wd1. blob.
@@ -176,7 +192,16 @@ func firstErr(errs ...error) error {
 func materialize(resp *resolveResponse, key *tokenKey, interpolate bool) (map[string]string, error) {
 	merged := make(map[string]string)
 	for _, layer := range resp.Layers {
-		dek, err := key.unwrapDEK(layer.WrappedDEK)
+		var dek []byte
+		var err error
+		if layer.Grant.Legacy() {
+			if layer.Recipient != nil {
+				return nil, &CryptoError{msg: "unexpected legacy grant recipient"}
+			}
+			dek, err = key.unwrapDEK(layer.Wrapped)
+		} else {
+			dek, err = mlkemgrant.Open(layer.Grant, resp.Scope.OrgID, layer.EnvironmentID, key.tokenID, key.recipient)
+		}
 		if err != nil {
 			return nil, err
 		}
