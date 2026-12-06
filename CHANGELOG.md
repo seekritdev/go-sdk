@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/mileszim/seekrit/compare/sdk-go-v0.8.0...sdk-go-v0.8.1) (2026-12-06)
+
+
+### Dependencies
+
+* **deps:** bump golang.org/x/crypto from 0.41.0 to 0.52.0 in /sdks/go ([#713](https://github.com/mileszim/seekrit/issues/713)) ([faee553](https://github.com/mileszim/seekrit/commit/faee553c693e386e97be2ed7785956487bf3aeb7))
+
 ## [0.8.0](https://github.com/mileszim/seekrit/compare/sdk-go-v0.7.0...sdk-go-v0.8.0) (2026-12-05)
 
 
